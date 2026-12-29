@@ -1,0 +1,1655 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Clock Sync</title>
+    <meta name="theme-color" content="#eceef0" />
+    <script>
+      // Light or dark: the one chosen with the button, or else the system's.
+      const systemDark = matchMedia("(prefers-color-scheme: dark)");
+      let theme = null;
+      try {
+        theme = localStorage.getItem("theme");
+      } catch (e) {}
+      const isDark = () => (theme ? theme === "dark" : systemDark.matches);
+      function applyTheme() {
+        if (theme) document.documentElement.dataset.theme = theme;
+        else delete document.documentElement.dataset.theme;
+        document.querySelector("meta[name=theme-color]").content = isDark() ? "#121416" : "#eceef0";
+        const b = document.getElementById("theme");
+        if (b) {
+          b.title = isDark() ? "Switch to light mode" : "Switch to dark mode";
+          b.setAttribute("aria-label", b.title);
+          b.classList.toggle("dark", isDark());
+        }
+      }
+      applyTheme();
+      systemDark.addEventListener("change", applyTheme);
+    </script>
+    <link
+      rel="icon"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect y='5' width='32' height='22' rx='5' fill='%2316191d'/%3E%3Cpath d='M9 11v10M15 12v0M15 20v0M21 11h4v5h-4v5h4' stroke='%23dfe3df' stroke-width='2.5' stroke-linecap='round' fill='none'/%3E%3C/svg%3E"
+    />
+    <style>
+      /* Black and white like the clock's e-ink display. Colour is only for data and state. */
+      :root {
+        color-scheme: light dark;
+        --bg: #eceef0;
+        --card: #fff;
+        --ink: #16191d;
+        --dim: #59616b;
+        --line: #d9dde2;
+        --soft: #f1f3f5;
+        --on: #fff;
+        --ok: #1b7443;
+        --bad: #b0371d;
+        --max: #f47230;
+        --min: #257de0;
+        --paper: #dfe3df;
+        --seg: #1a1d1c;
+        --seg-dim: #4a504d;
+      }
+      @media (prefers-color-scheme: dark) {
+        :root:not([data-theme="light"]) {
+          --bg: #121416;
+          --card: #1b1e22;
+          --ink: #eceef0;
+          --dim: #a1a9b3;
+          --line: #30353b;
+          --soft: #24282d;
+          --on: #121416;
+          --ok: #6fcf97;
+          --bad: #ff9b85;
+          --max: #e76624;
+          --min: #338ced;
+          --paper: #c6cbc6;
+          --seg-dim: #414744;
+        }
+      }
+      :root[data-theme="dark"] {
+        color-scheme: dark;
+        --bg: #121416;
+        --card: #1b1e22;
+        --ink: #eceef0;
+        --dim: #a1a9b3;
+        --line: #30353b;
+        --soft: #24282d;
+        --on: #121416;
+        --ok: #6fcf97;
+        --bad: #ff9b85;
+        --max: #e76624;
+        --min: #338ced;
+        --paper: #c6cbc6;
+        --seg-dim: #414744;
+      }
+      :root[data-theme="light"] {
+        color-scheme: light;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--bg);
+        color: var(--ink);
+        font:
+          16px/1.5 system-ui,
+          -apple-system,
+          "Segoe UI",
+          sans-serif;
+      }
+      main {
+        max-width: 800px;
+        margin: 0 auto;
+        padding: 40px 20px 64px;
+        position: relative;
+      }
+      header {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        justify-content: space-between;
+        gap: 20px 32px;
+      }
+      h1 {
+        font-size: 2rem;
+        line-height: 1.15;
+        letter-spacing: -0.02em;
+        margin: 0;
+      }
+      header p {
+        margin: 6px 0 0;
+        color: var(--dim);
+        max-width: 22rem;
+        text-wrap: pretty;
+      }
+      .actions {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+      }
+
+      button {
+        font: inherit;
+        font-weight: 600;
+        min-height: 44px;
+        padding: 8px 18px;
+        border-radius: 10px;
+        border: 1px solid var(--ink);
+        background: var(--ink);
+        color: var(--on);
+        cursor: pointer;
+        white-space: nowrap;
+        transition:
+          background-color 0.15s,
+          opacity 0.15s;
+      }
+      button:hover:not(:disabled) {
+        opacity: 0.86;
+      }
+      button:disabled {
+        opacity: 0.45;
+        cursor: default;
+      }
+      :focus-visible {
+        outline: 3px solid var(--min);
+        outline-offset: 2px;
+      }
+      #theme {
+        position: absolute;
+        top: 28px;
+        right: 20px;
+        width: 44px;
+        padding: 0;
+        display: grid;
+        place-items: center;
+        background: none;
+        color: var(--ink);
+        border-color: transparent;
+      }
+      #theme svg {
+        width: 22px;
+        height: 22px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      #theme .sun,
+      #theme.dark .moon {
+        display: none;
+      }
+      #theme.dark .sun {
+        display: inline;
+      }
+      .plain {
+        background: none;
+        color: var(--ink);
+        border-color: transparent;
+        text-decoration: underline;
+        text-decoration-color: var(--dim);
+        text-underline-offset: 4px;
+        padding: 8px 10px;
+      }
+
+      #msg {
+        margin-top: 20px;
+        color: var(--dim);
+      }
+      #msg:empty {
+        margin: 0;
+      }
+      #msg.bad {
+        color: var(--bad);
+      }
+
+      .card {
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 18px;
+        padding: 20px;
+        margin-top: 24px;
+      }
+      .top {
+        display: flex;
+        flex-wrap: wrap;
+        justify-content: space-between;
+        gap: 4px 20px;
+        margin-bottom: 14px;
+      }
+      .name {
+        font-weight: 600;
+      }
+      .state {
+        color: var(--dim);
+      }
+      .state::before {
+        content: "";
+        display: inline-block;
+        width: 8px;
+        height: 8px;
+        border-radius: 50%;
+        background: currentColor;
+        margin-right: 8px;
+        vertical-align: 1px;
+      }
+      .state:empty {
+        display: none;
+      }
+      .state.ok {
+        color: var(--ok);
+      }
+      .state.bad {
+        color: var(--bad);
+      }
+
+      .panel {
+        background: var(--paper);
+        color: var(--seg);
+        border-radius: 12px;
+        padding: 28px 24px 20px;
+      }
+      .time svg {
+        display: block;
+        width: min(100%, 400px);
+        height: auto;
+        margin: 0 auto;
+        fill: currentColor;
+      }
+      .live {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(80px, 1fr));
+        gap: 12px;
+        margin-top: 24px;
+        padding-top: 14px;
+        border-top: 1px solid rgba(26, 29, 28, 0.22);
+        text-align: center;
+      }
+      .live:empty {
+        display: none;
+      }
+      .live div {
+        color: var(--seg-dim);
+        font-size: 0.85rem;
+      }
+      .live b {
+        display: block;
+        color: var(--seg);
+        font-size: 1.5rem;
+        line-height: 1.25;
+        font-weight: 650;
+      }
+      .idle {
+        margin-top: 28px;
+      }
+      .idle p {
+        margin: 14px 0 0;
+        text-align: center;
+        font-size: 0.9rem;
+        color: var(--seg-dim);
+      }
+
+      .sync {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 10px 16px;
+        margin-top: 16px;
+      }
+      .sync span {
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+      .set {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        gap: 10px;
+        min-height: 48px;
+        padding: 10px 22px;
+      }
+      .set svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .set b {
+        font-weight: inherit;
+      }
+      .sensor .time,
+      .sensor .sync span {
+        display: none;
+      }
+      .sensor .live {
+        margin: 0;
+        padding: 0;
+        border: 0;
+      }
+      .sensor .live b {
+        font-size: 2rem;
+      }
+      .sensor .live:empty::before {
+        content: "No reading yet";
+        color: var(--seg-dim);
+      }
+      .sensor .live:empty {
+        display: block;
+      }
+      .card[data-state="ok"] .set {
+        background: none;
+        color: var(--ink);
+        border-color: var(--line);
+      }
+      .card.syncing .set svg {
+        animation: spin 1s linear infinite;
+      }
+      @keyframes spin {
+        to {
+          transform: rotate(360deg);
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .card.syncing .set svg {
+          animation: none;
+        }
+      }
+
+      .hist {
+        margin-top: 28px;
+        padding-top: 24px;
+        border-top: 1px solid var(--line);
+      }
+      .histhead {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+      }
+      .hist h2 {
+        font-size: 1.2rem;
+        letter-spacing: -0.01em;
+        margin: 0;
+      }
+      .ranges {
+        display: flex;
+        gap: 2px;
+        padding: 3px;
+        background: var(--soft);
+        border-radius: 11px;
+      }
+      .opts {
+        display: flex;
+        gap: 8px;
+        margin-left: auto;
+      }
+      .comfort p {
+        margin: 0 0 12px;
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+      .comfort form {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: end;
+        gap: 16px 24px;
+      }
+      .comfort fieldset {
+        display: flex;
+        gap: 12px;
+        border: 0;
+        margin: 0;
+        padding: 0;
+      }
+      .comfort legend {
+        padding: 0;
+        margin-bottom: 6px;
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .comfort label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+      .comfort input {
+        width: 80px;
+        min-height: 44px;
+        padding: 8px 10px;
+        font: inherit;
+        font-size: 1rem;
+        color: var(--ink);
+        background: var(--card);
+        border: 1px solid var(--dim);
+        border-radius: 8px;
+      }
+      .devinfo dl {
+        display: grid;
+        grid-template-columns: auto 1fr;
+        gap: 8px 24px;
+        margin: 14px 0 0;
+        font-size: 0.9rem;
+      }
+      .devinfo dt {
+        color: var(--dim);
+      }
+      .devinfo dd {
+        margin: 0;
+        font-variant-numeric: tabular-nums;
+        word-break: break-word;
+      }
+      .ranges button {
+        min-height: 38px;
+        padding: 4px 14px;
+        border: 0;
+        border-radius: 8px;
+        background: none;
+        color: var(--dim);
+        font-size: 0.9rem;
+      }
+      .ranges button[aria-pressed="true"] {
+        background: var(--card);
+        color: var(--ink);
+        box-shadow: 0 0 0 1px var(--line);
+      }
+      .note {
+        font-size: 0.875rem;
+        color: var(--dim);
+        margin-top: 12px;
+        max-width: 62ch;
+        text-wrap: pretty;
+      }
+      .charts {
+        transition: opacity 0.15s;
+      }
+      .charts.loading {
+        opacity: 0.45;
+      }
+      .chart {
+        position: relative;
+        margin-top: 24px;
+      }
+      .charthead {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 8px;
+      }
+      .chart h3 {
+        font-size: 0.95rem;
+        margin: 0 auto 0 0;
+        font-weight: 600;
+      }
+      .key {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        font-size: 0.85rem;
+        color: var(--dim);
+      }
+      .key i {
+        width: 16px;
+        height: 0;
+        border-top: 3px solid var(--min);
+        border-radius: 2px;
+      }
+      .key i.hi {
+        border-color: var(--max);
+      }
+      .line {
+        fill: none;
+        stroke-width: 2;
+        stroke-linejoin: round;
+        stroke-linecap: round;
+      }
+      .line.hi {
+        stroke: var(--max);
+      }
+      .line.lo {
+        stroke: var(--min);
+      }
+      .band {
+        fill: var(--dim);
+        fill-opacity: 0.14;
+      }
+      .chart svg {
+        display: block;
+        width: 100%;
+        height: 190px;
+        touch-action: pan-y;
+        overflow: visible;
+      }
+      .chart text {
+        fill: var(--dim);
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+      }
+      .grid {
+        stroke: var(--line);
+      }
+      .cross {
+        stroke: var(--dim);
+      }
+      .tip {
+        position: absolute;
+        top: 30px;
+        pointer-events: none;
+        background: var(--card);
+        border: 1px solid var(--line);
+        border-radius: 8px;
+        padding: 6px 10px;
+        font-size: 0.85rem;
+        color: var(--dim);
+        white-space: nowrap;
+      }
+      .tip b {
+        color: var(--ink);
+        margin-left: auto;
+        padding-left: 12px;
+      }
+      details {
+        margin-top: 20px;
+      }
+      summary {
+        cursor: pointer;
+        min-height: 44px;
+        line-height: 44px;
+        font-weight: 600;
+        font-size: 0.95rem;
+      }
+      .scroll {
+        max-height: 320px;
+        overflow: auto;
+      }
+      table {
+        border-collapse: collapse;
+        width: 100%;
+        font-size: 0.875rem;
+        font-variant-numeric: tabular-nums;
+      }
+      th,
+      td {
+        text-align: right;
+        padding: 8px;
+        border-bottom: 1px solid var(--line);
+        white-space: nowrap;
+      }
+      th {
+        position: sticky;
+        top: 0;
+        background: var(--card);
+        color: var(--dim);
+        font-weight: 600;
+      }
+      th:first-child,
+      td:first-child {
+        text-align: left;
+      }
+
+      @media (max-width: 480px) {
+        main {
+          padding: 28px 16px 48px;
+        }
+        #theme {
+          top: 22px;
+          right: 8px;
+        }
+        .actions,
+        .actions button,
+        .set,
+        .ranges {
+          width: 100%;
+        }
+        .card {
+          padding: 16px;
+        }
+        .panel {
+          padding: 22px 16px 16px;
+        }
+        .opts {
+          width: 100%;
+        }
+        .comfort form button {
+          width: 100%;
+        }
+        .ranges button {
+          flex: 1 1 auto;
+          min-height: 42px;
+          padding: 4px 6px;
+        }
+        th,
+        td {
+          padding: 8px 4px;
+          font-size: 0.8rem;
+        }
+        th {
+          white-space: normal;
+          vertical-align: bottom;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <button id="theme" type="button">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path class="moon" d="M20 14.5A8.5 8.5 0 0 1 9.5 4a8.5 8.5 0 1 0 10.5 10.5z" />
+          <g class="sun">
+            <circle cx="12" cy="12" r="4" />
+            <path
+              d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"
+            />
+          </g>
+        </svg>
+      </button>
+      <header>
+        <div>
+          <h1>Clock Sync</h1>
+          <p>Set the time and see the readings of Xiaomi Bluetooth clocks and thermometers.</p>
+        </div>
+        <div class="actions">
+          <button id="add">Find clocks</button>
+          <button id="all" class="plain">My clock is not listed</button>
+        </div>
+      </header>
+      <div id="msg" role="status" aria-live="polite"></div>
+      <section id="idle" class="panel idle">
+        <div class="time"></div>
+        <p>The time on this device. Your clock will be set to it.</p>
+      </section>
+      <div id="list"></div>
+    </main>
+    <script>
+      const mi = (id) => "ebe0cc" + id + "-7a0a-4b0c-8a1a-6ff2997da3a6";
+
+      // One entry per protocol. The right one is picked after connecting, by its service.
+      const PROTOCOLS = [
+        {
+          // LYWSD02, LYWSD02MMC, MHO-C303
+          service: mi("b0"),
+          async open(service, server) {
+            const ch = await service.getCharacteristic(mi("b7"));
+            return {
+              write: () => send(ch, encodeTime(new Date())),
+              read: async () => decodeTime(await ch.readValue()),
+              battery: async () => (await (await service.getCharacteristic(mi("c4"))).readValue()).getUint8(0),
+              fahrenheit: async () => (await (await service.getCharacteristic(mi("be"))).readValue()).getUint8(0) === 1,
+              setFahrenheit: async (on) => {
+                const u = await service.getCharacteristic(mi("be"));
+                // °C is FF on the LYWSD02 and 00 on the newer models.
+                await send(u, new Uint8Array([on ? 1 : server.device.name === "LYWSD02" ? 0xff : 0]));
+                return (await u.readValue()).getUint8(0) === 1;
+              },
+              // 12-hour display: only the LYWSD02MMC, whose time value has 7 bytes instead of 5.
+              format: async () => {
+                const v = await ch.readValue();
+                return v.byteLength >= 7 && !/^MHO/.test(server.device.name)
+                  ? { h12: v.getUint8(6) === 0xaa || null }
+                  : null;
+              },
+              setFormat: async (on) => {
+                const before = decodeTime(await ch.readValue()) - localAsUtc();
+                await send(ch, new Uint8Array([0, 0, 0, 0, 0, 0, on ? 0xaa : 0]));
+                // This must not touch the time. If it did, set it again.
+                if (Math.abs(decodeTime(await ch.readValue()) - localAsUtc() - before) > 5000)
+                  await send(ch, encodeTime(new Date()));
+              },
+              // Comfort range used for the face on the display: °C × 100 (max, min) and % (max, min).
+              comfort: async () => decodeComfort(await (await service.getCharacteristic(mi("d7"))).readValue()),
+              setComfort: async (r) => {
+                const d7 = await service.getCharacteristic(mi("d7")),
+                  v = new DataView(new ArrayBuffer(6));
+                v.setInt16(0, Math.round(r.tHi * 100), true);
+                v.setInt16(2, Math.round(r.tLo * 100), true);
+                v.setUint8(4, r.hHi);
+                v.setUint8(5, r.hLo);
+                await send(d7, v);
+                const now = await d7.readValue();
+                for (let i = 0; i < 6; i++)
+                  if (now.getUint8(i) !== v.getUint8(i)) throw new Error("comfort range not changed");
+                return decodeComfort(now);
+              },
+              live: async () => {
+                // sent about every 6 s while subscribed
+                const v = await firstValue(await service.getCharacteristic(mi("c1")));
+                return { temp: v.getInt16(0, true) / 100, hum: v.getUint8(2) };
+              },
+              history: (hours, progress) => readHistory(service, hours, progress),
+            };
+          },
+        },
+        {
+          // Devices running the PVVX custom firmware
+          service: 0x1f10,
+          async open(service) {
+            const ch = await service.getCharacteristic(0x1f1f);
+            await ch.startNotifications();
+            return {
+              write: () => ch.writeValueWithoutResponse(encodeLocal([0x23])),
+              read: async () => {
+                await pause(300); // let the reply to a previous write go by
+                const reply = nextReply(ch, 0x23);
+                await ch.writeValueWithoutResponse(new Uint8Array([0x23]));
+                return (await reply).getUint32(1, true) * 1000;
+              },
+            };
+          },
+        },
+        {
+          // Qingping BT Clock Lite (CGC1): the time can be set but not read
+          service: "22210000-554a-4546-5542-46534450464d",
+          async open(service) {
+            const ch = await service.getCharacteristic(0x0001);
+            return { write: () => send(ch, encodeLocal([0x05, 0x09])) };
+          },
+        },
+        {
+          // Round Mijia thermometer (LYWSDCGQ): it has no clock
+          service: "226c0000-6476-4566-7562-66734470666d",
+          async open(service, server) {
+            return {
+              battery: async () =>
+                (await (await (await server.getPrimaryService(0x180f)).getCharacteristic(0x2a19)).readValue()).getUint8(
+                  0,
+                ),
+              live: async () => {
+                // text such as "T=18.0 H=68.2"
+                const text = new TextDecoder().decode(
+                  await firstValue(await service.getCharacteristic("226caa55-6476-4566-7562-66734470666d")),
+                );
+                const m = /T=(-?[\d.]+) H=([\d.]+)/.exec(text);
+                if (!m) throw new Error("unexpected reading: " + text);
+                return { temp: +m[1], hum: +m[2] };
+              },
+            };
+          },
+        },
+      ];
+      const SERVICES = [...PROTOCOLS.map((p) => p.service), 0x180f, 0x180a];
+      const NAMES = ["LYWSD02", "MHO-C303", "Qingping BT Clock Lite", "ATC_", "BTH_", "PVVX_", "MJ_HT_V1"];
+      const $ = (id) => document.getElementById(id);
+      applyTheme();
+      $("theme").onclick = () => {
+        theme = isDark() ? "light" : "dark";
+        if ((theme === "dark") === systemDark.matches) theme = null; // same as the system: follow it again
+        try {
+          if (theme) localStorage.setItem("theme", theme);
+          else localStorage.removeItem("theme");
+        } catch (e) {}
+        applyTheme();
+      };
+      const clocks = new Map();
+
+      function say(text, bad) {
+        $("msg").textContent = text;
+        $("msg").className = bad ? "bad" : "";
+      }
+
+      function withTimeout(promise, ms) {
+        let t;
+        return Promise.race([
+          promise,
+          new Promise((_, no) => {
+            t = setTimeout(() => no(new Error("timeout")), ms);
+          }),
+        ]).finally(() => clearTimeout(t));
+      }
+
+      const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+      const send = (ch, data) =>
+        ch.properties.write ? ch.writeValueWithResponse(data) : ch.writeValueWithoutResponse(data);
+
+      async function firstValue(ch) {
+        const reply = new Promise((ok) =>
+          ch.addEventListener("characteristicvaluechanged", () => ok(ch.value), { once: true }),
+        );
+        await ch.startNotifications();
+        try {
+          return await withTimeout(reply, 12000);
+        } finally {
+          try {
+            await ch.stopNotifications();
+          } catch (e) {}
+        }
+      }
+
+      function nextReply(ch, command) {
+        return new Promise((resolve) =>
+          ch.addEventListener("characteristicvaluechanged", function on() {
+            const v = ch.value;
+            if (v.byteLength < 5 || v.getUint8(0) !== command) return;
+            ch.removeEventListener("characteristicvaluechanged", on);
+            resolve(v);
+          }),
+        );
+      }
+
+      // Xiaomi clocks store 5 bytes: Unix seconds (uint32 little endian) + time zone in whole hours (int8).
+      function encodeTime(now) {
+        const offset = -now.getTimezoneOffset(); // minutes from UTC
+        const hours = Math.floor(offset / 60);
+        const extra = (offset - hours * 60) * 60; // half-hour zones: added to the seconds
+        const v = new DataView(new ArrayBuffer(5));
+        v.setUint32(0, Math.round(now.getTime() / 1000) + extra, true);
+        v.setInt8(4, hours);
+        return v;
+      }
+      // Returns the time shown on the display, expressed as if it were UTC.
+      function decodeTime(v) {
+        const tz = v.byteLength > 4 ? v.getInt8(4) : 0;
+        return (v.getUint32(0, true) + tz * 3600) * 1000;
+      }
+      const decodeComfort = (v) => ({
+        tHi: v.getInt16(0, true) / 100,
+        tLo: v.getInt16(2, true) / 100,
+        hHi: v.getUint8(4),
+        hLo: v.getUint8(5),
+      });
+      const localAsUtc = () => {
+        const d = new Date();
+        return d.getTime() - d.getTimezoneOffset() * 60000;
+      };
+
+      // The clock keeps one record per hour. Writing the index only says where to start reading.
+      async function readHistory(service, hours, progress) {
+        const count = await (await service.getCharacteristic(mi("b9"))).readValue();
+        const newest = count.getUint32(0, true),
+          stored = count.getUint32(4, true);
+        const total = Math.min(hours, stored),
+          first = newest - total + 1;
+        const records = new Map();
+        if (!total) return { records: [], stored };
+        const index = new DataView(new ArrayBuffer(4));
+        index.setUint32(0, first, true);
+        await send(await service.getCharacteristic(mi("ba")), index);
+        const ch = await service.getCharacteristic(mi("bc"));
+        let done, idle;
+        const finished = new Promise((r) => (done = r));
+        const wait = () => {
+          clearTimeout(idle);
+          idle = setTimeout(done, 6000);
+        };
+        const on = () => {
+          const v = ch.value;
+          if (v.byteLength < 14) return;
+          const i = v.getUint32(0, true);
+          if (i < first || i > newest) return;
+          records.set(i, {
+            t: v.getUint32(4, true) * 1000,
+            tHi: v.getInt16(8, true) / 100,
+            hHi: v.getUint8(10),
+            tLo: v.getInt16(11, true) / 100,
+            hLo: v.getUint8(13),
+          });
+          progress(records.size, total);
+          if (records.size === total) done();
+          else wait();
+        };
+        ch.addEventListener("characteristicvaluechanged", on);
+        wait();
+        try {
+          await ch.startNotifications();
+          await finished;
+        } finally {
+          clearTimeout(idle);
+          ch.removeEventListener("characteristicvaluechanged", on);
+          try {
+            await ch.stopNotifications();
+          } catch (e) {}
+        }
+        if (!records.size) throw new Error("no history received");
+        return { records: [...records].sort((a, b) => a[0] - b[0]).map((r) => r[1]), stored };
+      }
+      // Some clocks store 130 °C / 99 % as the maximum of an hour. The minimum is still good, so keep that.
+      const clean = (r) => (r.tHi > 80 ? { ...r, tHi: null, hHi: null } : r);
+      const valid = (r) => r.tLo >= -40 && r.tLo <= 80 && r.hLo <= 100;
+      const top2 = (a, b) => (a === null ? b : b === null ? a : Math.max(a, b));
+
+      // Other protocols: command bytes + local time as seconds (uint32 little endian).
+      function encodeLocal(command) {
+        const v = new DataView(new ArrayBuffer(command.length + 4));
+        command.forEach((b, i) => v.setUint8(i, b));
+        v.setUint32(command.length, Math.round(localAsUtc() / 1000), true);
+        return v;
+      }
+
+      function driftText(ms) {
+        const s = Math.round(Math.abs(ms) / 1000);
+        if (s <= 5) return ["On time", "ok"];
+        const d = Math.floor(s / 86400),
+          h = Math.floor((s % 86400) / 3600),
+          m = Math.floor((s % 3600) / 60);
+        const parts = d
+          ? [d + " d", h + " h"]
+          : h
+            ? [h + " h", m + " min"]
+            : m
+              ? [m + " min", (s % 60) + " s"]
+              : [s + " s"];
+        return [parts.join(" ") + (ms < 0 ? " behind" : " ahead"), "bad"];
+      }
+
+      async function openClock(device) {
+        const server = await device.gatt.connect();
+        for (const p of PROTOCOLS) {
+          let service;
+          try {
+            service = await server.getPrimaryService(p.service);
+          } catch (e) {
+            if (e.name === "NotFoundError") continue;
+            throw e;
+          }
+          const clock = await p.open(service, server);
+          try {
+            clock.info = await readInfo(server, device);
+          } catch (e) {}
+          return clock;
+        }
+        throw new Error("unsupported");
+      }
+
+      // Standard Device Information service (0x180A): what the device reports about itself.
+      async function readInfo(server, device) {
+        const out = [];
+        if (device.name) out.push(["Name", device.name]);
+        const dis = await server.getPrimaryService(0x180a);
+        for (const [label, uuid] of [
+          ["Manufacturer", 0x2a29],
+          ["Model", 0x2a24],
+          ["Hardware", 0x2a27],
+          ["Firmware", 0x2a26],
+          ["Software", 0x2a28],
+        ]) {
+          try {
+            const text = new TextDecoder().decode(await (await dis.getCharacteristic(uuid)).readValue());
+            const value = text.replace(/\0+$/, "").trim();
+            if (value) out.push([label, value]);
+          } catch (e) {}
+        }
+        return out.length ? out : null;
+      }
+
+      function fillInfo(c, info) {
+        if (!info) return;
+        c.q(".devinfo dl").replaceChildren(
+          ...info.flatMap(([k, v]) => {
+            const dt = document.createElement("dt"),
+              dd = document.createElement("dd");
+            dt.textContent = k;
+            dd.textContent = v;
+            return [dt, dd];
+          }),
+        );
+        c.q(".devinfo").hidden = false;
+      }
+
+      async function connected(device, work) {
+        try {
+          return await work(await withTimeout(openClock(device), 25000));
+        } finally {
+          try {
+            device.gatt.disconnect();
+          } catch (e) {}
+        }
+      }
+
+      function card(device) {
+        let c = clocks.get(device.id);
+        if (c) return c;
+        const el = document.createElement("section");
+        el.className = "card";
+        el.innerHTML =
+          '<div class="top"><span class="name"></span><span class="state" role="status"></span></div>' +
+          '<div class="panel"><div class="time"></div><div class="live"></div></div>' +
+          '<div class="sync"><button class="set"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.3-4L3 9.5M3 4v5.5h5.5M4 13a8 8 0 0 0 14.3 4l2.7-2.5M21 20v-5.5h-5.5"/></svg><b>Sync time</b></button><span>Sets the clock to the time on this device.</span><div class="opts"><div class="ranges format" role="group" aria-label="Time format on the clock" hidden><button>24 h</button><button>12 h</button></div>' +
+          '<div class="ranges units" role="group" aria-label="Temperature unit on the clock" hidden><button>°C</button><button>°F</button></div></div></div>' +
+          '<details class="comfort" hidden><summary>Comfort range</summary><p>The clock uses these limits for the face on its display.</p><form>' +
+          '<fieldset><legend>Temperature (<span class="tunit">°C</span>)</legend><label>Min <input type="number" step="0.1"></label><label>Max <input type="number" step="0.1"></label></fieldset>' +
+          '<fieldset><legend>Humidity (%)</legend><label>Min <input type="number" step="1"></label><label>Max <input type="number" step="1"></label></fieldset>' +
+          "<button>Save range</button></form></details>" +
+          '<div class="hist" hidden><div class="histhead"><h2>History</h2><div class="ranges" role="group" aria-label="Range"></div></div><div class="note" role="status"></div><div class="charts"></div></div>' +
+          '<details class="devinfo" hidden><summary>Device info</summary><dl></dl></details>';
+        const q = (s) => el.querySelector(s);
+        q(".name").textContent = (device.name || "Clock") + " " + (clocks.size + 1);
+        c = {
+          device,
+          diff: null,
+          el,
+          q,
+          records: [],
+          live: null,
+          battery: null,
+          h12: null,
+          comfort: null,
+          stored: Infinity,
+          hours: 24,
+          f: false,
+        };
+        q(".set").onclick = () => refresh(c, !c.sensor);
+        q(".units")
+          .querySelectorAll("button")
+          .forEach((b, i) => (b.onclick = () => setUnit(c, i === 1)));
+        q(".format")
+          .querySelectorAll("button")
+          .forEach((b, i) => (b.onclick = () => setFormat(c, i === 1)));
+        q(".comfort form").noValidate = true;
+        q(".comfort form").onsubmit = (e) => {
+          e.preventDefault();
+          saveComfort(c);
+        };
+        if (/^MJ_HT/.test(device.name)) asSensor(c);
+        for (const [label, hours] of [
+          ["24 hours", 24],
+          ["7 days", 168],
+          ["30 days", 720],
+          ["All", Infinity],
+        ]) {
+          const b = document.createElement("button");
+          b.textContent = label;
+          b.hours = hours;
+          b.onclick = () => showRange(c, hours);
+          q(".hist .ranges").append(b);
+        }
+        clocks.set(device.id, c);
+        $("list").append(el);
+        $("idle").hidden = true;
+        drawTime(q(".time"), null);
+        return c;
+      }
+
+      const BRAVE =
+        "Brave turns Bluetooth off for web pages. Open brave://flags, search for “Bluetooth”, enable “Web Bluetooth API” and relaunch Brave.";
+      function asSensor(c) {
+        // thermometers without a clock
+        c.sensor = true;
+        c.el.classList.add("sensor");
+        c.q(".set b").textContent = "Read again";
+      }
+
+      let busy = false;
+      function setBusy(b) {
+        busy = b;
+        document.querySelectorAll("button:not(#theme)").forEach((x) => (x.disabled = b));
+      }
+
+      async function refresh(c, write) {
+        if (busy) return;
+        setBusy(true);
+        say("");
+        const state = (text, cls) => {
+          c.q(".state").textContent = text;
+          c.q(".state").className = "state " + cls;
+          c.el.dataset.state = cls;
+        };
+        c.el.classList.toggle("syncing", write || !!c.sensor);
+        state(write ? "Syncing the time…" : "Reading…", "");
+        try {
+          await connected(c.device, async (clock) => {
+            if (!clock.write) asSensor(c);
+            else
+              await withTimeout(
+                (async () => {
+                  if (write) await clock.write();
+                  c.diff = clock.read ? (await clock.read()) - localAsUtc() : null;
+                })(),
+                15000,
+              );
+            if (!c.sensor)
+              state(
+                ...(c.diff !== null
+                  ? driftText(c.diff)
+                  : write
+                    ? ["Time sent. Check the clock’s display.", "ok"]
+                    : ["This model does not report its time, but you can sync it.", ""]),
+              );
+            tick();
+            fillInfo(c, clock.info);
+            if (write) return;
+            // Extra readings: if one fails, the time is still useful.
+            const extra = async (fn) => {
+              try {
+                return fn ? await fn() : null;
+              } catch (e) {
+                console.warn(e);
+                return null;
+              }
+            };
+            const battery = await extra(clock.battery);
+            stats(c, null, battery);
+            const f = await extra(clock.fahrenheit);
+            c.f = f === true;
+            if (f !== null && clock.setFahrenheit) {
+              c.q(".units").hidden = false;
+              showUnit(c);
+            }
+            const format = await extra(clock.format);
+            if (format) {
+              c.h12 = format.h12 ?? c.h12;
+              c.q(".format").hidden = false;
+              showFormat(c);
+            }
+            c.comfort = await extra(clock.comfort);
+            showComfort(c);
+            const live = await extra(clock.live);
+            stats(c, live, battery);
+            if (c.sensor)
+              state(...(live ? ["Thermometer, no clock", "ok"] : ["No reading received. Try again.", "bad"]));
+            if (clock.history) {
+              c.q(".hist").hidden = false;
+              await loadHistory(c, clock);
+            }
+          });
+        } catch (e) {
+          console.error(e);
+          state(
+            e.message === "unsupported"
+              ? "This device is not supported."
+              : "Could not connect. Move it closer, close Mi Home and try again.",
+            "bad",
+          );
+        } finally {
+          setBusy(false);
+          c.el.classList.remove("syncing");
+        }
+      }
+
+      const deg = (c, v) => (v !== null && c.f ? (v * 9) / 5 + 32 : v);
+      const unit = (c) => (c.f ? "°F" : "°C");
+
+      function showUnit(c) {
+        c.q(".units")
+          .querySelectorAll("button")
+          .forEach((b, i) => b.setAttribute("aria-pressed", c.f === (i === 1)));
+      }
+
+      // Connects, changes one setting on the clock and shows the result.
+      async function change(c, what, work) {
+        if (busy) return;
+        setBusy(true);
+        say("Changing the " + what + " on the clock…");
+        try {
+          await connected(c.device, (clock) => withTimeout(work(clock), 15000));
+          say("Changed the " + what + ".");
+        } catch (e) {
+          console.error(e);
+          say("Could not change the " + what + ". Move the clock closer and try again.", true);
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      // Changes the unit on the clock's own display, and here to match.
+      async function setUnit(c, on) {
+        if (c.f === on) return;
+        await change(c, "unit", async (clock) => {
+          c.f = await clock.setFahrenheit(on);
+          if (c.f !== on) throw new Error("unit not changed");
+        });
+        showUnit(c);
+        showComfort(c);
+        stats(c, c.live, c.battery);
+        if (c.records.length) drawHistory(c);
+      }
+
+      // The clock does not clearly report its format, so none is marked until it is known.
+      function showFormat(c) {
+        c.q(".format")
+          .querySelectorAll("button")
+          .forEach((b, i) => b.setAttribute("aria-pressed", c.h12 === (i === 1)));
+      }
+      async function setFormat(c, on) {
+        await change(c, "time format", async (clock) => {
+          await clock.setFormat(on);
+          c.h12 = on;
+        });
+        showFormat(c);
+      }
+
+      const COMFORT = ["tLo", "tHi", "hLo", "hHi"];
+      function showComfort(c) {
+        if (!c.comfort) return;
+        c.q(".comfort").hidden = false;
+        c.q(".comfort .tunit").textContent = unit(c);
+        c.q(".comfort")
+          .querySelectorAll("input")
+          .forEach((x, i) => {
+            const v = c.comfort[COMFORT[i]];
+            x.value = i < 2 ? +deg(c, v).toFixed(1) : v;
+          });
+      }
+      async function saveComfort(c) {
+        const v = [...c.q(".comfort").querySelectorAll("input")].map((x) => (x.value.trim() === "" ? NaN : +x.value));
+        const [tLo, tHi] = v.slice(0, 2).map((t) => (c.f ? ((t - 32) * 5) / 9 : t)),
+          [hLo, hHi] = v.slice(2);
+        if (
+          !(
+            tLo >= -20 &&
+            tHi <= 60 &&
+            tLo < tHi &&
+            hLo >= 0 &&
+            hHi <= 100 &&
+            hLo < hHi &&
+            Number.isInteger(hLo) &&
+            Number.isInteger(hHi)
+          )
+        )
+          return say(
+            "Check the comfort range: each minimum must be lower than its maximum, and humidity goes from 0 to 100.",
+            true,
+          );
+        await change(c, "comfort range", async (clock) => {
+          c.comfort = await clock.setComfort({ tLo, tHi, hLo, hHi });
+        });
+      }
+
+      function stats(c, live, battery) {
+        c.live = live;
+        c.battery = battery;
+        const items = [];
+        if (live)
+          items.push(["Humidity", live.hum + "%"], ["Temperature", deg(c, live.temp).toFixed(1) + " " + unit(c)]);
+        if (battery !== null) items.push(["Battery", battery + "%"]);
+        c.q(".live").replaceChildren(
+          ...items.map(([label, value]) => {
+            const d = document.createElement("div"),
+              b = document.createElement("b");
+            b.textContent = value;
+            d.append(label, b);
+            return d;
+          }),
+        );
+      }
+
+      async function loadHistory(c, clock) {
+        c.q(".charts").classList.add("loading");
+        try {
+          const r = await clock.history(c.hours, (n, total) => {
+            c.q(".note").textContent = "Reading history: " + n + " of " + total + " hours…";
+          });
+          if (r.records.length >= c.records.length) c.records = r.records;
+          c.stored = r.stored;
+          drawHistory(c);
+        } catch (e) {
+          console.warn(e);
+          c.q(".note").textContent = "Could not read the history. Pick a range to try again.";
+        } finally {
+          c.q(".charts").classList.remove("loading");
+        }
+      }
+
+      async function showRange(c, hours) {
+        if (busy) return;
+        c.hours = hours;
+        if (c.records.length >= Math.min(hours, c.stored)) return drawHistory(c);
+        setBusy(true);
+        c.q(".note").textContent = "Connecting…";
+        try {
+          await connected(c.device, (clock) => loadHistory(c, clock));
+        } catch (e) {
+          console.warn(e);
+          c.q(".note").textContent = "Could not connect. Move the clock closer and try again.";
+        } finally {
+          setBusy(false);
+        }
+      }
+
+      const fmt = (t, o) => new Date(t).toLocaleString("en-GB", o);
+      const DAY = { day: "numeric", month: "short" },
+        HOUR = { hour: "2-digit", minute: "2-digit" };
+
+      function drawHistory(c) {
+        c.q(".hist .ranges")
+          .querySelectorAll("button")
+          .forEach((b) => b.setAttribute("aria-pressed", b.hours === c.hours));
+        const all = c.hours === Infinity ? c.records : c.records.slice(-c.hours);
+        let rows = all.map(clean).filter(valid);
+        const noMax = rows.filter((r) => r.tHi === null).length;
+        const rows0 = rows.length,
+          daily = rows0 > 336;
+        if (daily) {
+          // long ranges: one minimum and maximum per day
+          const days = new Map();
+          for (const r of rows) {
+            const d = new Date(r.t).setHours(0, 0, 0, 0),
+              x = days.get(d);
+            days.set(
+              d,
+              x
+                ? {
+                    t: d,
+                    tHi: top2(x.tHi, r.tHi),
+                    tLo: Math.min(x.tLo, r.tLo),
+                    hHi: top2(x.hHi, r.hHi),
+                    hLo: Math.min(x.hLo, r.hLo),
+                  }
+                : { ...r, t: d },
+            );
+          }
+          rows = [...days.values()];
+        }
+        const when = (t) => (daily ? fmt(t, { ...DAY, year: "numeric" }) : fmt(t, { ...DAY, ...HOUR }));
+        c.q(".note").textContent =
+          "Lowest and highest value of each " +
+          (daily ? "day" : "hour") +
+          ", dated with the time the clock had when it saved them." +
+          (noMax
+            ? " In " +
+              noMax +
+              " of " +
+              rows0 +
+              " hours the clock saved no valid maximum, so only the lowest value is used."
+            : "");
+        const box = c.q(".charts");
+        box.replaceChildren();
+        if (!rows.length) return;
+        const step = daily ? 86400000 : 3600000;
+        chart(
+          box,
+          "Temperature (" + unit(c) + ")",
+          rows.map((r) => ({ t: r.t, lo: deg(c, r.tLo), hi: deg(c, r.tHi) })),
+          (v) => v.toFixed(1) + " " + unit(c),
+          step,
+          when,
+          { pad: c.f ? 2 : 1 },
+        );
+        chart(
+          box,
+          "Humidity (%)",
+          rows.map((r) => ({ t: r.t, lo: r.hLo, hi: r.hHi })),
+          (v) => v + "%",
+          step,
+          when,
+          { pad: 5, min: 0, max: 100 },
+        );
+        const det = document.createElement("details");
+        det.innerHTML =
+          '<summary>Show as table</summary><div class="scroll"><table><thead><tr><th>Date</th><th>Min temp</th><th>Max temp</th><th>Min hum</th><th>Max hum</th></tr></thead><tbody></tbody></table></div>';
+        det.querySelector("tbody").append(
+          ...[...rows].reverse().map((r) => {
+            const tr = document.createElement("tr");
+            for (const x of [
+              when(r.t),
+              deg(c, r.tLo).toFixed(1),
+              r.tHi === null ? "–" : deg(c, r.tHi).toFixed(1),
+              r.hLo,
+              r.hHi ?? "–",
+            ])
+              tr.insertCell().textContent = x;
+            return tr;
+          }),
+        );
+        box.append(det);
+      }
+
+      // One measure per chart: a line for the highest value, one for the lowest and a light band between them.
+      function chart(box, title, pts, show, step, when, { pad, min = -Infinity, max = Infinity }) {
+        const el = document.createElement("div");
+        el.className = "chart";
+        const h3 = document.createElement("h3"),
+          tip = document.createElement("div");
+        const key = (k, label, value) => {
+          // a short line in the series colour, then its name
+          const d = document.createElement("div"),
+            i = document.createElement("i");
+          d.className = "key";
+          i.className = k;
+          d.append(i, label);
+          if (value) {
+            const b = document.createElement("b");
+            b.textContent = value;
+            d.append(b);
+          }
+          return d;
+        };
+        const head = document.createElement("div");
+        head.className = "charthead";
+        head.append(h3, key("hi", "Max"), key("lo", "Min"));
+        h3.textContent = title;
+        tip.className = "tip";
+        tip.hidden = true;
+        const NS = "http://www.w3.org/2000/svg";
+        const add = (parent, name, attrs, text) => {
+          const n = document.createElementNS(NS, name);
+          for (const k in attrs) n.setAttribute(k, attrs[k]);
+          if (text !== undefined) n.textContent = text;
+          parent.append(n);
+          return n;
+        };
+        const svg = document.createElementNS(NS, "svg");
+        el.append(head, svg, tip);
+        box.append(el);
+        const W = svg.clientWidth || 600,
+          H = 190,
+          L = 34,
+          R = 8,
+          T = 8,
+          B = 24;
+        svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+        const lo = Math.min(...pts.map((p) => p.lo)),
+          hi = Math.max(...pts.map((p) => p.hi ?? p.lo));
+        svg.setAttribute("role", "img");
+        svg.setAttribute("tabindex", 0);
+        svg.setAttribute(
+          "aria-label",
+          `${title}, from ${show(lo)} to ${show(hi)}. Use the arrow keys to read each value.`,
+        );
+        // Some room above and below, so small changes don't fill the whole chart.
+        const from = Math.max(min, lo - pad),
+          to = Math.min(max, hi + pad);
+        const tick = [1, 2, 5, 10, 20, 50].find((k) => (to - from) / k <= 6) || 100;
+        const y0 = Math.floor(from / tick) * tick,
+          y1 = Math.ceil(to / tick) * tick;
+        const t0 = pts[0].t,
+          t1 = Math.max(pts[pts.length - 1].t, t0 + step);
+        const x = (t) => L + ((t - t0) / (t1 - t0)) * (W - L - R),
+          y = (v) => T + ((y1 - v) / (y1 - y0)) * (H - T - B);
+        for (let v = y0; v <= y1; v += tick) {
+          add(svg, "line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "grid" });
+          add(svg, "text", { x: L - 6, y: y(v) + 4, "text-anchor": "end" }, v);
+        }
+        // Marks on round hours, or at midnight for longer ranges.
+        const most = Math.max(2, Math.floor((W - L - R) / 52)),
+          hours = (t1 - t0) / 3600000;
+        const short = hours <= 48;
+        const every = short
+          ? [1, 2, 3, 6, 12, 24].find((k) => hours / k <= most) || 24
+          : [1, 2, 3, 4, 7, 14, 30, 60, 120, 365].find((k) => hours / 24 / k <= most) || 730;
+        const mark = new Date(t0);
+        mark.setHours(0, 0, 0, 0);
+        while (mark <= t1) {
+          const px = x(+mark);
+          if (+mark >= t0)
+            add(
+              svg,
+              "text",
+              { x: px, y: H - 6, "text-anchor": px < L + 20 ? "start" : px > W - R - 20 ? "end" : "middle" },
+              fmt(+mark, short ? HOUR : DAY),
+            );
+          if (short) mark.setHours(mark.getHours() + every);
+          else mark.setDate(mark.getDate() + every);
+        }
+        // Break the band where the clock has no records.
+        const runs = [];
+        pts.forEach((p, i) => {
+          if (!i || p.t - pts[i - 1].t > step * 1.5 || p.t < pts[i - 1].t) runs.push([]);
+          runs[runs.length - 1].push(p);
+        });
+        for (const run of runs) {
+          const at = (p, k) => x(p.t).toFixed(1) + " " + y(p[k]).toFixed(1);
+          const line = (part, k) =>
+            add(svg, "path", { d: "M" + part.map((p) => at(p, k)).join("L") + "h.01", class: "line " + k });
+          // The maximum can be missing for some hours, so it is drawn in parts.
+          const parts = [[]];
+          for (const p of run)
+            if (p.hi === null) parts.push([]);
+            else parts[parts.length - 1].push(p);
+          const full = parts.filter((part) => part.length);
+          for (const part of full)
+            add(svg, "path", {
+              d:
+                "M" +
+                part.map((p) => at(p, "hi")).join("L") +
+                "L" +
+                part
+                  .map((p) => at(p, "lo"))
+                  .reverse()
+                  .join("L") +
+                "Z",
+              class: "band",
+            });
+          line(run, "lo");
+          for (const part of full) line(part, "hi");
+        }
+        const cross = add(svg, "line", { y1: T, y2: H - B, class: "cross", visibility: "hidden" });
+        let at = pts.length - 1;
+        const point = (i) => {
+          at = Math.max(0, Math.min(pts.length - 1, i));
+          const p = pts[at],
+            px = x(p.t);
+          cross.setAttribute("x1", px);
+          cross.setAttribute("x2", px);
+          cross.setAttribute("visibility", "visible");
+          tip.replaceChildren(
+            key("hi", "Max", p.hi === null ? "not saved" : show(p.hi)),
+            key("lo", "Min", show(p.lo)),
+            when(p.t),
+          );
+          tip.hidden = false;
+          tip.style.left =
+            Math.max(0, Math.min(el.clientWidth - tip.offsetWidth, px < W / 2 ? px + 10 : px - tip.offsetWidth - 10)) +
+            "px";
+        };
+        const hide = () => {
+          tip.hidden = true;
+          cross.setAttribute("visibility", "hidden");
+        };
+        svg.onpointermove = svg.onpointerdown = (e) => {
+          const px = ((e.clientX - svg.getBoundingClientRect().left) * W) / svg.clientWidth;
+          let best = 0;
+          pts.forEach((p, i) => {
+            if (Math.abs(x(p.t) - px) < Math.abs(x(pts[best].t) - px)) best = i;
+          });
+          point(best);
+        };
+        svg.onpointerleave = (e) => {
+          if (e.pointerType !== "touch") hide();
+        }; // after a tap, keep the value visible
+        svg.onblur = hide;
+        svg.onfocus = () => point(at);
+        svg.onkeydown = (e) => {
+          if (e.key === "ArrowLeft") point(at - 1);
+          else if (e.key === "ArrowRight") point(at + 1);
+          else return;
+          e.preventDefault();
+        };
+      }
+      let resized;
+      addEventListener("resize", () => {
+        clearTimeout(resized);
+        resized = setTimeout(() => clocks.forEach((c) => c.records.length && drawHistory(c)), 150);
+      });
+
+      // Seven-segment digits, like the ones on the clock.
+      const across = (y) => `M4.5 ${y}l3.5-3.5h20l3.5 3.5-3.5 3.5h-20z`;
+      const down = (x, y) => `M${x} ${y}l3.5 3.5v20l-3.5 3.5-3.5-3.5v-20z`;
+      const SEG = {
+        a: across(4),
+        g: across(32),
+        d: across(60),
+        f: down(4, 4.5),
+        b: down(32, 4.5),
+        e: down(4, 32.5),
+        c: down(32, 32.5),
+      };
+      const DIGITS = {
+        0: "abcdef",
+        1: "bc",
+        2: "abged",
+        3: "abgcd",
+        4: "fgbc",
+        5: "afgcd",
+        6: "afgedc",
+        7: "abc",
+        8: "abcdefg",
+        9: "abcdfg",
+        "-": "g",
+      };
+
+      function drawTime(el, text) {
+        // text is "HH:MM:SS", or null when unknown
+        const shown = text || "------";
+        if (el.shown === shown) return;
+        el.shown = shown;
+        const digit = (n, x, y, size) =>
+          `<path transform="translate(${x} ${y}) scale(${size})" d="${[...DIGITS[n]].map((k) => SEG[k]).join("")}"/>`;
+        const n = shown.replace(/:/g, "");
+        el.innerHTML =
+          `<svg viewBox="0 0 244 64" role="img" aria-label="${text ? text.slice(0, 5) : "Time unknown"}">` +
+          digit(n[0], 0, 0, 1) +
+          digit(n[1], 45, 0, 1) +
+          '<path d="M90 17h8v8h-8zM90 39h8v8h-8z"/>' +
+          digit(n[2], 107, 0, 1) +
+          digit(n[3], 152, 0, 1) +
+          digit(n[4], 200, 34.6, 0.46) +
+          digit(n[5], 223, 34.6, 0.46) +
+          "</svg>";
+      }
+
+      function tick() {
+        const now = localAsUtc(),
+          at = (t) => new Date(t).toISOString().slice(11, 19);
+        if (!$("idle").hidden) drawTime($("idle").querySelector(".time"), at(now));
+        for (const c of clocks.values()) if (c.diff !== null) drawTime(c.q(".time"), at(now + c.diff));
+      }
+      tick();
+      setInterval(tick, 500);
+
+      async function add(options) {
+        if (busy) return;
+        say("");
+        let device;
+        const asked = performance.now();
+        try {
+          device = await navigator.bluetooth.requestDevice({ ...options, optionalServices: SERVICES });
+        } catch (e) {
+          // Brave turns Web Bluetooth off by default.
+          if (navigator.brave && (performance.now() - asked < 300 || /disabled/i.test(e.message))) say(BRAVE, true);
+          // Browsers built into other apps cancel at once, without showing the list.
+          else if (e.name === "NotFoundError" && performance.now() - asked < 300)
+            say("This browser cannot show the list of Bluetooth devices. Open this page in Chrome or Edge.", true);
+          else if (e.name === "NotFoundError")
+            say("No clock selected. If yours was not listed, move it closer and check that Bluetooth is on.");
+          else say("The browser blocked Bluetooth: " + e.message, true);
+          return;
+        }
+        $("add").textContent = "Add another clock";
+        refresh(card(device), false);
+      }
+      $("add").onclick = () => add({ filters: NAMES.map((namePrefix) => ({ namePrefix })) });
+      $("all").onclick = () => add({ acceptAllDevices: true });
+
+      if (!navigator.bluetooth) {
+        $("add").disabled = $("all").disabled = true;
+        say(
+          navigator.brave && window.isSecureContext
+            ? BRAVE
+            : window.isSecureContext
+              ? "This browser does not support Bluetooth. Open this page in Chrome or Edge on Android or Windows."
+              : "To use Bluetooth, this page must be opened from an https address.",
+          true,
+        );
+      }
+    </script>
+  </body>
+</html>
