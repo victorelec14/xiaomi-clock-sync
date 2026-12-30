@@ -176,13 +176,13 @@ Service `0x1F10`, characteristic `0x1F1F`. Write `23` followed by the local time
 
 - **Daylight saving time is not automatic.** The clocks store a fixed time, so set them again when the clocks change.
 - **History dates come from the clock.** Hours saved while its time was wrong keep the wrong date, even after you set it.
-- On a computer, open the page over `https` or straight from the local `index.html` file. On Android, use an `https` address (the published link): Chrome there does not allow Bluetooth from a local file. Plain `http`, other than `localhost`, is blocked.
+- On a computer, open the page over `https` or straight from the local `index.html` file. On a phone, use the published `https` address. Browsers block Bluetooth on plain `http` pages, except `localhost`.
 
 ## Run it locally
 
 On a computer, just download `index.html` and open it in Chrome or Edge. A local file (`file://`) is a secure context, so Bluetooth works without any server.
 
-If you prefer to serve it over `localhost` (for example to open it from a phone on the same network), any static server works, such as `python -m http.server 8765 --bind 127.0.0.1`.
+On a phone, use the [published page](https://victorelec14.github.io/xiaomi-clock-sync/). A server on your computer won't work for this: browsers only allow Bluetooth on `https` pages, or on `localhost` on the same device.
 
 ## Credits
 
